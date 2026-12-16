@@ -1,8 +1,15 @@
+#include "common-context.cuh"
+#include "common-launch.cuh"
 #include "internal-ops.cuh"
+#include "top-k-mask.cuh"
 
 #include <algorithm>
 #include <chrono>
 #include <thread>
+
+#if defined(__x86_64__) || defined(_M_X64)
+#include <immintrin.h>
+#endif
 
 #define CUDA_SAXPY_BLOCK_SIZE 256
 
@@ -681,7 +688,8 @@ static bool cache_reads_fill(const ggml_cuda_internal_async & as, const ggml_ten
 // the function is called by the thread that queues the graph or waits for the backend, which has the threads of the application to compute:
 // the stream waits for it on a thread of the CUDA runtime. If no thread comes in time, e.g. because it waits for the device
 // in some other way, that thread calls the function
-// the thread of the runtime spins while it waits: an application that uses all the CPUs for its own threads is slowed down by it
+// the thread of the runtime spins while it waits: an application is slowed down by it when its own threads or other programs
+// use all the CPUs
 #define CUDA_HOST_CALL_MAX_ARGS 4
 #define CUDA_HOST_CALL_ARGS 64
 #define CUDA_HOST_CALL_TIMEOUT_MS 100
@@ -757,6 +765,15 @@ static void host_call_serve(ggml_cuda_internal_async & as) {
     }
 }
 
+// one step of a wait without a system call
+static inline void host_call_relax() {
+#if defined(__x86_64__) || defined(_M_X64)
+    _mm_pause();
+#elif defined(__aarch64__) && (defined(__clang__) || defined(__GNUC__))
+    __asm__ __volatile__("yield" ::: "memory");
+#endif
+}
+
 // on a thread of the CUDA runtime, one call at a time: they are on one stream
 static void CUDART_CB host_call_gate(void * data) {
     ggml_cuda_internal_async::host_request * req = (ggml_cuda_internal_async::host_request *) data;
@@ -764,10 +781,16 @@ static void CUDART_CB host_call_gate(void * data) {
     const int64_t n = req->n_served.load();
     req->as->pending.store(req);
 
+    // the wait yields only now and then: a loop of yields is a loop of system calls, and those slow down the thread that computes
+    // on the other logical CPU of the core
     const auto t0 = std::chrono::steady_clock::now();
     for (int64_t i = 1; req->n_served.load() == n; ++i) {
+        if (i % 1024 != 0) {
+            host_call_relax();
+            continue;
+        }
         std::this_thread::yield();
-        if (i % 1024 == 0 && std::chrono::steady_clock::now() - t0 > std::chrono::milliseconds(CUDA_HOST_CALL_TIMEOUT_MS)) {
+        if (std::chrono::steady_clock::now() - t0 > std::chrono::milliseconds(CUDA_HOST_CALL_TIMEOUT_MS)) {
             ggml_cuda_internal_async::host_request * expected = req;
             if (req->as->pending.compare_exchange_strong(expected, nullptr)) {
                 host_call_run(req);
@@ -1052,6 +1075,12 @@ bool ggml_cuda_internal_async_reads(const ggml_backend_cuda_context & ctx, const
 #endif
 }
 
+// see ggml_compute_forward_top_k_rows: top_k, score, blocks, extra -> cell lists (I32) or their masks (F16, F32)
+static bool ggml_cuda_internal_top_k_rows_supported(const ggml_tensor * op) {
+    return op->src[0] != nullptr && op->src[0]->type == GGML_TYPE_I32 &&
+        (op->type == GGML_TYPE_I32 || op->type == GGML_TYPE_F16 || op->type == GGML_TYPE_F32);
+}
+
 struct ggml_cuda_internal_op {
     const char * id;
     bool (*supported)(const ggml_tensor * op);
@@ -1060,6 +1089,7 @@ struct ggml_cuda_internal_op {
 
 static const ggml_cuda_internal_op ggml_cuda_internal_ops[] = {
     { "ggml_internal_saxpy",        ggml_cuda_internal_saxpy_supported,        ggml_cuda_internal_saxpy        },
+    { "ggml_internal_top_k_rows",   ggml_cuda_internal_top_k_rows_supported,   ggml_cuda_op_top_k_rows         },
 #ifdef GGML_CUDA_INTERNAL_CACHE_OPS
     { "ggml_internal_cache_assign", ggml_cuda_internal_cache_assign_supported, ggml_cuda_internal_cache_assign },
     { "ggml_internal_cache_book",   ggml_cuda_internal_cache_book_supported,   ggml_cuda_internal_cache_book   },
