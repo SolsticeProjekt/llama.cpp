@@ -50,29 +50,15 @@ jobs:
           Add-Content $env:GITHUB_ENV "CUDA_PATH=$toolkit"
           Add-Content $env:GITHUB_ENV "CUDA_PATH_V12_3=$toolkit"
 
-      - name: Install MSVC 14.38 toolset
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $programFiles = ${env:ProgramFiles(x86)}
-          $vswhere = Join-Path $programFiles 'Microsoft Visual Studio\Installer\vswhere.exe'
-          $installer = Join-Path $programFiles 'Microsoft Visual Studio\Installer\vs_installer.exe'
-          $installation = & $vswhere -latest -products '*' -property installationPath
-          if (-not $installation) { throw 'Visual Studio installation was not found' }
-          & $installer modify --installPath $installation --add Microsoft.VisualStudio.Component.VC.14.38.17.8.x86.x64 --quiet --wait --norestart --nocache
-          if ($LASTEXITCODE -ne 0) { throw "Visual Studio Installer failed with exit code $LASTEXITCODE" }
-          $cl = Join-Path $installation 'VC\Tools\MSVC\14.38.33130\bin\Hostx64\x64\cl.exe'
-          if (-not (Test-Path $cl)) { throw 'MSVC 14.38 toolset did not install' }
-
       - name: Install Ninja
         run: choco install ninja -y
 
       - name: Configure and build
         shell: cmd
         run: |
-          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64 -vcvars_ver=14.38
-          where cl
-          cl /Bv
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64
+          where cl || exit /b 1
+          set NVCC_PREPEND_FLAGS=--allow-unsupported-compiler -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
           cmake -S . -B build -G "Ninja Multi-Config" ^
             -DCMAKE_C_COMPILER=cl ^
             -DCMAKE_CXX_COMPILER=cl ^
