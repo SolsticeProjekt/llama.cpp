@@ -57,9 +57,9 @@ jobs:
         shell: cmd
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64
+          set NVCC_PREPEND_FLAGS=--allow-unsupported-compiler
           cmake -S . -B build -G "Ninja Multi-Config" ^
             -DCMAKE_CUDA_ARCHITECTURES=86 ^
-            -DCMAKE_CUDA_FLAGS=--allow-unsupported-compiler ^
             -DGGML_NATIVE=OFF ^
             -DGGML_CUDA=ON ^
             -DGGML_CUDA_CCCL_VERSION=v3.4.3 ^
