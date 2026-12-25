@@ -59,8 +59,10 @@ jobs:
           $installer = Join-Path $programFiles 'Microsoft Visual Studio\Installer\vs_installer.exe'
           $installation = & $vswhere -latest -products '*' -property installationPath
           if (-not $installation) { throw 'Visual Studio installation was not found' }
-          & $installer modify --installPath $installation --add Microsoft.VisualStudio.Component.VC.14.38.17.8.x86.x64 --quiet --norestart --nocache
+          & $installer modify --installPath $installation --add Microsoft.VisualStudio.Component.VC.14.38.17.8.x86.x64 --quiet --wait --norestart --nocache
           if ($LASTEXITCODE -ne 0) { throw "Visual Studio Installer failed with exit code $LASTEXITCODE" }
+          $cl = Join-Path $installation 'VC\Tools\MSVC\14.38.33130\bin\Hostx64\x64\cl.exe'
+          if (-not (Test-Path $cl)) { throw 'MSVC 14.38 toolset did not install' }
 
       - name: Install Ninja
         run: choco install ninja -y
