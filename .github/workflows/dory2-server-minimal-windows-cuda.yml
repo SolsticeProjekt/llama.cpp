@@ -1,0 +1,95 @@
+name: Dory 2 server Windows CUDA 12.3 (RTX 3060)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install CUDA Toolkit 12.3.2
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'https://developer.download.nvidia.com/compute/cuda/redist/'
+          $root = Join-Path $env:RUNNER_TEMP 'cuda-12.3.2'
+          $toolkit = Join-Path $root 'toolkit'
+          New-Item -ItemType Directory -Force -Path $toolkit | Out-Null
+          $packages = @(
+            'cuda_cudart/windows-x86_64/cuda_cudart-windows-x86_64-12.3.101-archive.zip',
+            'cuda_nvcc/windows-x86_64/cuda_nvcc-windows-x86_64-12.3.107-archive.zip',
+            'cuda_nvrtc/windows-x86_64/cuda_nvrtc-windows-x86_64-12.3.107-archive.zip',
+            'libcublas/windows-x86_64/libcublas-windows-x86_64-12.3.4.1-archive.zip',
+            'libnvjitlink/windows-x86_64/libnvjitlink-windows-x86_64-12.3.101-archive.zip',
+            'cuda_nvtx/windows-x86_64/cuda_nvtx-windows-x86_64-12.3.101-archive.zip',
+            'cuda_profiler_api/windows-x86_64/cuda_profiler_api-windows-x86_64-12.3.101-archive.zip',
+            'visual_studio_integration/windows-x86_64/visual_studio_integration-windows-x86_64-12.3.101-archive.zip',
+            'cuda_nvprof/windows-x86_64/cuda_nvprof-windows-x86_64-12.3.101-archive.zip',
+            'cuda_cccl/windows-x86_64/cuda_cccl-windows-x86_64-12.3.101-archive.zip',
+            'cuda_nvml_dev/windows-x86_64/cuda_nvml_dev-windows-x86_64-12.3.101-archive.zip'
+          )
+          foreach ($package in $packages) {
+            $archive = Split-Path $package -Leaf
+            $download = Join-Path $root $archive
+            Invoke-WebRequest -Uri ($base + $package) -OutFile $download
+            Expand-Archive -LiteralPath $download -DestinationPath $root -Force
+            $folder = Join-Path $root ($archive -replace '\.zip$', '')
+            Copy-Item -Path (Join-Path $folder '*') -Destination $toolkit -Recurse -Force
+            Remove-Item -LiteralPath $download
+            Remove-Item -LiteralPath $folder -Recurse -Force
+          }
+          Add-Content $env:GITHUB_PATH (Join-Path $toolkit 'bin')
+          Add-Content $env:GITHUB_ENV "CUDA_PATH=$toolkit"
+          Add-Content $env:GITHUB_ENV "CUDA_PATH_V12_3=$toolkit"
+
+      - name: Install Ninja
+        run: choco install ninja -y
+
+      - name: Configure and build
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64
+          where cl || exit /b 1
+          set NVCC_PREPEND_FLAGS=--allow-unsupported-compiler -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
+          cmake -S . -B build -G "Ninja Multi-Config" ^
+            -DCMAKE_C_COMPILER=cl ^
+            -DCMAKE_CXX_COMPILER=cl ^
+            -DCMAKE_CUDA_ARCHITECTURES=86 ^
+            -DGGML_NATIVE=OFF ^
+            -DGGML_CPU=OFF ^
+            -DGGML_CUDA=ON ^
+            -DGGML_CUDA_CCCL_VERSION=v3.4.3 ^
+            -DGGML_BACKEND_DL=ON ^
+            -DLLAMA_BUILD_COMMON=ON ^
+            -DLLAMA_BUILD_TOOLS=ON ^
+            -DLLAMA_BUILD_SERVER=ON ^
+            -DLLAMA_BUILD_TESTS=OFF ^
+            -DLLAMA_BUILD_EXAMPLES=OFF ^
+            -DLLAMA_BUILD_APP=OFF ^
+            -DLLAMA_BUILD_BORINGSSL=ON
+          if errorlevel 1 exit /b 1
+          set /A NINJA_JOBS=%NUMBER_OF_PROCESSORS%-1
+          cmake --build build --config Release -j %NINJA_JOBS% --target llama-server ggml-cuda
+          if errorlevel 1 exit /b 1
+
+      - name: Bundle CUDA runtime DLLs
+        shell: pwsh
+        run: Copy-Item "$env:CUDA_PATH\bin\*.dll" build/bin/Release -Force
+
+      - name: Record source revision
+        shell: pwsh
+        run: git rev-parse HEAD | Out-File build/bin/Release/SOURCE_COMMIT.txt -Encoding ascii
+
+      - name: Upload Windows CUDA server binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: llama.cpp-dory2-server-cuda12.3-rtx3060-windows-x64
+          path: build/bin/Release/**
+          if-no-files-found: error
+          retention-days: 14

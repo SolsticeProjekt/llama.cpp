@@ -23,54 +23,24 @@ The main goal of `llama.cpp` is to enable LLM (and MLLM) inference with minimal 
 
 The `llama.cpp` project is built on top of the [ggml](https://github.com/ggml-org/ggml) library.
 
-## Quick start
+## Scope
 
-A few options to get `llama.cpp` installed on your machine:
+This fork intentionally supports the Dory 2 model architecture and the `llama-server` application. Other model implementations and standalone tools have been removed. The public `llama` C API, server endpoints, metrics, slot controls, and KV-cache/state operations remain.
 
-```bash
-# curl
-curl -LsSf https://llama.app/install.sh | sh
-
-# powershell
-irm https://llama.app/install.ps1 | iex
-```
-
-- Visit https://llama.app and follow the instructions
-- Run with Docker - see our [Docker documentation](docs/docker.md)
-- Download pre-built binaries from the [releases page](https://github.com/ggml-org/llama.cpp/releases)
-- Build from source by cloning this repository - check out [our build guide](docs/build.md)
-
-Once installed:
+Build the server with CMake and a supported backend:
 
 ```sh
-# Download and run a model directly from Hugging Face
-llama cli -hf ggml-org/Qwen3.5-0.8B-GGUF
-
-# Launch OpenAI-compatible API server
-llama serve -hf ggml-org/Qwen3.5-0.8B-GGUF
+cmake -S . -B build -DLLAMA_BUILD_SERVER=ON
+cmake --build build --target llama-server
 ```
 
-<table align="center">
-    <tr>
-        <td align="center" width=50%>
-            <img width="1310" height="888" alt="VLM session with `llama cli`" src="https://github.com/user-attachments/assets/88726b48-1713-48aa-a525-95a02e78afc4" />
-            <i>VLM session with <b>llama cli</b></i>
-        </td>
-        <td align="center">
-            <img width="1392" height="958" alt="Llama Chat, the built-in chat app, against `llama serve` running Qwen 3.6" src="https://github.com/user-attachments/assets/b402f972-2e32-4def-8771-8d849f08cf2e" />
-            <i>Llama Chat, the built-in chat app, against <b>llama serve</b></i>
-        </td>
-    </tr>
-<table>
+The Windows CUDA 12.3 workflow is available in [`.github/workflows/dory2-server-minimal-windows-cuda.yml`](.github/workflows/dory2-server-minimal-windows-cuda.yml).
 
 ## Documentation
 
-#### Tools
+#### Server
 
-- [cli](tools/cli/README.md)
-- [completion](tools/completion/README.md)
 - [server](tools/server/README.md)
-- [Text-to-speech (TTS) models](docs/multimodal/tts.md)
 - [GBNF grammars](grammars/README.md)
 
 #### Development
