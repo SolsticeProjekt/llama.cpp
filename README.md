@@ -34,7 +34,7 @@ cmake -S . -B build -DLLAMA_BUILD_SERVER=ON
 cmake --build build --target llama-server
 ```
 
-The Windows CUDA 12.3 workflow is available in [`.github/workflows/dory2-server-minimal-windows-cuda.yml`](.github/workflows/dory2-server-minimal-windows-cuda.yml).
+The Windows CUDA 12.3 workflow is available in [`.github/workflows/dory2-windows-cuda.yml`](.github/workflows/dory2-windows-cuda.yml).
 
 ## Documentation
 
