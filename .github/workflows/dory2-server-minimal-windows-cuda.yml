@@ -1,6 +1,9 @@
 name: Dory 2 server Windows CUDA 12.3 (RTX 3060)
 
 on:
+  push:
+    branches:
+      - dory2-server-minimal
   workflow_dispatch:
 
 permissions:
